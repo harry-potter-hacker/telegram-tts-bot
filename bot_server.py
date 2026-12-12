@@ -1,3 +1,4 @@
+import io
 import os
 import queue
 import re
@@ -374,6 +375,41 @@ def _send_audio_to_target(
         return False, f"Upload error: {exc}"
 
 
+def _send_txt_to_target(
+    target_chat_id: str,
+    script_text: str,
+    source_filename: str,
+    caption: str,
+) -> tuple[bool, Optional[str]]:
+    if not BOT_TOKEN or not target_chat_id:
+        return False, "BOT_TOKEN or target chat_id missing."
+
+    clean_name = os.path.basename((source_filename or "script.txt").strip())
+    if not clean_name.lower().endswith(".txt"):
+        base = os.path.splitext(clean_name)[0] or "script"
+        clean_name = f"{base}.txt"
+
+    txt_stream = io.BytesIO(script_text.encode("utf-8"))
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument"
+    try:
+        resp = requests.post(
+            url,
+            data={
+                "chat_id": target_chat_id,
+                "caption": caption[:1024],
+            },
+            files={
+                "document": (clean_name, txt_stream, "text/plain"),
+            },
+            timeout=60,
+        )
+        if resp.status_code == 200 and resp.json().get("ok"):
+            return True, None
+        return False, f"sendDocument failed ({resp.status_code}): {resp.text[:200]}"
+    except Exception as exc:
+        return False, f"TXT upload error: {exc}"
+
+
 def _enqueue_episode(
     owner_uid: str,
     text: str,
@@ -442,6 +478,10 @@ def _sequential_episode_worker():
                 f"Voice: {voice_label}\n"
                 f"File: {out_name}"
             )
+            txt_caption = (
+                f"Script #{order_num}: {source_name}\n"
+                f"Voice: {voice_label}"
+            )
 
             # Bot chat mein seedha audio bhejein
             bot_chat_ok = False
@@ -455,7 +495,7 @@ def _sequential_episode_worker():
                     caption=caption,
                 )
 
-            # Agar CHANNEL_ID set hai toh wahan bhi bhej dein
+            # Agar CHANNEL_ID set hai toh wahan audio aur .txt dono bhej dein
             channel_note = ""
             if CHANNEL_ID:
                 ch_ok, ch_err = _send_audio_to_target(
@@ -465,7 +505,17 @@ def _sequential_episode_worker():
                     title=base_title,
                     caption=caption,
                 )
-                channel_note = " | Channel: ok" if ch_ok else f" | Channel err: {ch_err}"
+                txt_ok, txt_err = _send_txt_to_target(
+                    target_chat_id=CHANNEL_ID,
+                    script_text=script_text,
+                    source_filename=source_name,
+                    caption=txt_caption,
+                )
+                parts_note = [
+                    "Channel audio: ok" if ch_ok else f"Channel audio err: {ch_err}",
+                    "Channel .txt: ok" if txt_ok else f"Channel .txt err: {txt_err}",
+                ]
+                channel_note = " | " + " | ".join(parts_note)
 
             if notify_chat_id and not bot_chat_ok:
                 _send_telegram_message(
