@@ -33,6 +33,10 @@ VOICES = {
         "label": "Arpit",
         "id": os.getenv("ARPIT_VOICE_ID", "66103274ee4f4a03820dd86b1d536be1").strip(),
     },
+    "doctor": {
+        "label": "Doctor",
+        "id": os.getenv("DOCTOR_VOICE_ID", "c4fef8edbe7d4e068aeb7b7fbdd3cdf0").strip(),
+    },
 }
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -240,7 +244,7 @@ def _get_user_voice(uid: str) -> str:
 def _set_user_voice(uid: str, voice_key: str) -> str:
     clean = (voice_key or "").strip().lower()
     if clean not in VOICES:
-        raise ValueError("Choose 'tiger', 'super_yoddha', 'tiger_2', 'pankaj_jeena', or 'arpit'.")
+        raise ValueError("Choose 'tiger', 'super_yoddha', 'tiger_2', 'pankaj_jeena', 'arpit', or 'doctor'.")
     with PREFS_LOCK:
         USER_VOICE_PREFS[uid] = clean
     return clean
@@ -301,6 +305,7 @@ def _send_voice_choice_prompt(chat_id: str, token: str, filename: str, char_coun
                         ],
                         [
                             {"text": "Arpit", "callback_data": f"pickvoice|{token}|arpit"},
+                            {"text": "Doctor", "callback_data": f"pickvoice|{token}|doctor"},
                         ],
                         [
                             {"text": "Queue All Pending (Current Voice)", "callback_data": f"queueall|{token}"},
@@ -667,9 +672,9 @@ def _handle_telegram_update(update: dict):
             chat_id,
             f"Bot Ready!\n"
             f"Default Voice: {voice_now} | Workers: {_get_current_workers()} | Keys: {len(get_api_keys())} | Pending Queue: {TASK_QUEUE.qsize()}\n\n"
-            "Send .txt files (up to ~20 at a time)—har file par voice (Tiger / Super Yoddha / Tiger 2 / Pankaj Jeena / Arpit) choose karne ka option aayega aur MP3 yahin chat mein milega.\n"
+            "Send .txt files (up to ~20 at a time)—har file par voice (Tiger / Super Yoddha / Tiger 2 / Pankaj Jeena / Arpit / Doctor) choose karne ka option aayega aur MP3 yahin chat mein milega.\n"
             "User Commands:\n"
-            "/voice tiger | super_yoddha | tiger_2 | pankaj_jeena | arpit\n"
+            "/voice tiger | super_yoddha | tiger_2 | pankaj_jeena | arpit | doctor\n"
             "/status\n\n"
             "Owner Commands:\n"
             "/allowuser <id1,id2,...>\n"
