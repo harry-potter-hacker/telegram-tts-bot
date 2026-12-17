@@ -45,7 +45,7 @@ CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "").strip()
 MAX_BATCH_FILES = 20
 MIN_WORKERS = 1
 MAX_WORKERS = 40
-DEFAULT_WORKERS = int(os.getenv("DEFAULT_MAX_WORKERS", "8"))
+DEFAULT_WORKERS = int(os.getenv("DEFAULT_MAX_WORKERS", "20"))
 
 CURRENT_MAX_WORKERS = max(MIN_WORKERS, min(MAX_WORKERS, DEFAULT_WORKERS))
 WORKERS_LOCK = threading.Lock()
@@ -279,6 +279,30 @@ def _send_telegram_message(chat_id: str, text: str):
         )
     except Exception:
         pass
+
+
+def _broadcast_to_allowed_users(text: str) -> tuple[int, int]:
+    users = sorted(_get_allowed_user_ids())
+    sent = 0
+    failed = 0
+    for target_uid in users:
+        if not BOT_TOKEN or not target_uid:
+            failed += 1
+            continue
+        try:
+            resp = requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                json={"chat_id": target_uid, "text": text[:4000]},
+                timeout=15,
+            )
+            if resp.status_code == 200 and resp.json().get("ok"):
+                sent += 1
+            else:
+                failed += 1
+        except Exception:
+            failed += 1
+        time.sleep(0.05)  # small delay to avoid Telegram rate limits
+    return sent, failed
 
 
 def _send_voice_choice_prompt(chat_id: str, token: str, filename: str, char_count: int):
@@ -680,10 +704,11 @@ def _handle_telegram_update(update: dict):
             "/allowuser <id1,id2,...>\n"
             "/removeuser <id>\n"
             "/users\n"
-            "/workers <1-12>\n"
+            "/workers <1-40>\n"
             "/addkeys <k1,k2,...>\n"
             "/replacekeys <k1,k2,...>\n"
-            "/keys",
+            "/keys\n"
+            "/broadcast <message>",
         )
         return
 
@@ -778,6 +803,22 @@ def _handle_telegram_update(update: dict):
         keys_now = get_api_keys()
         masked_list = ", ".join(mask_key(k) for k in keys_now[:15])
         _send_telegram_message(chat_id, f"Total active keys: {len(keys_now)}\n{masked_list}")
+        return
+
+    if text.startswith("/broadcast"):
+        if not _is_owner(uid):
+            _send_telegram_message(chat_id, "Only Owner ID can broadcast.")
+            return
+        _, _, broadcast_msg = text.partition(" ")
+        broadcast_msg = broadcast_msg.strip()
+        if not broadcast_msg:
+            _send_telegram_message(chat_id, "Usage: /broadcast Your message here")
+            return
+        sent, failed = _broadcast_to_allowed_users(broadcast_msg)
+        _send_telegram_message(
+            chat_id,
+            f"Broadcast complete!\nSent: {sent} | Failed: {failed}",
+        )
         return
 
     if doc:
